@@ -5,7 +5,7 @@
 ## 휴대폰에서 사용
 
 - 웹(iPhone·Android): https://med-helper-week15.sweet-slug-3831.chatgpt.site
-  - 사이트 소유자의 ChatGPT 계정으로 로그인합니다.
+  - 로그인 없이 누구나 링크로 접속할 수 있습니다.
   - 휴대폰 브라우저의 홈 화면 추가 기능으로 앱처럼 열 수 있습니다.
 - Android 테스트 APK: https://github.com/Hyeyyyy/ai-course/releases/download/week15-v1.0.0-test-20261208/med-helper-week15.apk
   - 기존 테스트 키로 서명한 직접 설치용 APK입니다. 스토어 등록용 서명은 아닙니다.
