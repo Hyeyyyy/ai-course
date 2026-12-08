@@ -1,12 +1,11 @@
 {
-    "name": "med_helper",
-    "short_name": "med_helper",
+    "name": "복용 도우미",
+    "short_name": "복용 도우미",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#F2F2F7",
+    "theme_color": "#F2F2F7",
+    "description": "약과 영양제의 복용 일정과 복용 기록을 관리합니다.",
     "prefer_related_applications": false,
     "icons": [
         {

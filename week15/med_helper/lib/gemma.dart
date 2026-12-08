@@ -8,7 +8,11 @@ import 'package:image_picker/image_picker.dart';
 
 import 'medication.dart';
 
-const gemmaUrl = 'https://krchoi.com/gemma4/v1/chat/completions';
+// 웹 배포에서는 같은 출처의 프록시를 사용한다. 앱은 실습 서버를 직접 호출한다.
+const gemmaUrl = String.fromEnvironment(
+  'GEMMA_URL',
+  defaultValue: 'https://krchoi.com/gemma4/v1/chat/completions',
+);
 
 /// gemma4에게 글(과 사진)을 보내고 답 글을 받는다.
 Future<String> ask(String prompt, {String? imageUrl, http.Client? client}) async {
