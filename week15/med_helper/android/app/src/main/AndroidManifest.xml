@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- gemma4 서버 호출 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="복용 도우미"
         android:name="${applicationName}"

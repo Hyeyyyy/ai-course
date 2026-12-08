@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:image_picker/image_picker.dart';
 
+import 'gemma.dart';
 import 'medication.dart';
 import 'storage.dart';
 
@@ -395,6 +397,7 @@ class _MedFormState extends State<MedForm> {
     FocusScope.of(context).unfocus();
     setState(() {
       _err = '';
+      _photoMsg = '';
       _name.clear();
       _dose.clear();
       _nDays.text = '1';
@@ -409,11 +412,120 @@ class _MedFormState extends State<MedForm> {
     );
   }
 
+  // ---- 사진으로 등록 (gemma4) ----
+  bool _reading = false;
+  String _photoMsg = '';
+  bool _photoErr = false;
+
+  Future<void> _fromPhoto(ImageSource source) async {
+    FocusScope.of(context).unfocus();
+    String? image;
+    try {
+      image = await pickAndShrinkImage(source);
+    } catch (e) {
+      setState(() {
+        _photoMsg = '사진을 가져오지 못했습니다.';
+        _photoErr = true;
+      });
+      return;
+    }
+    if (image == null) return; // 취소
+    setState(() {
+      _reading = true;
+      _photoMsg = '읽는 중...';
+      _photoErr = false;
+    });
+    MedDraft? draft;
+    try {
+      draft = await readLabel(image);
+    } catch (_) {
+      draft = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _reading = false;
+      if (draft == null) {
+        _photoMsg = '읽지 못했습니다. 직접 입력하거나 다시 찍어 주세요.';
+        _photoErr = true;
+        return;
+      }
+      _applyDraft(draft);
+      _photoMsg = '읽은 내용을 칸에 채웠습니다. 맞는지 확인하고 등록을 누르세요.';
+      _photoErr = false;
+    });
+  }
+
+  /// 모델이 읽은 값으로 칸을 채운다. 읽지 못한 칸은 그대로 둔다. 저장은 사용자가 등록을 눌러야 한다.
+  void _applyDraft(MedDraft d) {
+    _err = '';
+    _name.text = d.name;
+    if (d.dose != null) _dose.text = d.dose!;
+    final c = d.cycle;
+    if (c != null) {
+      _cycle = c.type;
+      if (c.type == CycleType.everyN) _nDays.text = '${c.n}';
+      if (c.type == CycleType.weekdays) {
+        _days
+          ..clear()
+          ..addAll(c.days);
+      }
+    }
+    if (d.times != null && d.times!.isNotEmpty) {
+      _times
+        ..clear()
+        ..addAll(d.times!);
+    }
+    if (d.meal != null) _meal = d.meal!;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const Text('📷 약 봉투나 라벨 사진으로 채우기',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                key: const Key('cameraButton'),
+                onPressed: _reading ? null : () => _fromPhoto(ImageSource.camera),
+                icon: const Icon(Icons.photo_camera),
+                label: const Text('사진 찍기'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                key: const Key('galleryButton'),
+                onPressed: _reading ? null : () => _fromPhoto(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library),
+                label: const Text('앨범에서'),
+              ),
+            ),
+          ],
+        ),
+        if (_photoMsg.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                if (_reading) ...[
+                  const SizedBox(
+                      width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(_photoMsg,
+                      key: const Key('photoMsg'),
+                      style: TextStyle(fontSize: 13, color: _photoErr ? _error : _primary)),
+                ),
+              ],
+            ),
+          ),
+        const Divider(height: 24),
         const _Label('이름 *'),
         TextField(
           key: const Key('nameField'),
