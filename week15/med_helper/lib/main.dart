@@ -11,11 +11,15 @@ void main() {
 
 const _primary = Color(0xFF4A90E2);
 const _error = Color(0xFFE74C3C);
+const _bg = Color(0xFFF5F7FA);
 
 class MedHelperApp extends StatelessWidget {
-  const MedHelperApp({super.key, this.storage});
+  const MedHelperApp({super.key, this.storage, this.clock});
 
   final MedStorage? storage;
+
+  /// 테스트에서 "오늘"과 "지금"을 바꿀 수 있게 한다.
+  final DateTime Function()? clock;
 
   @override
   Widget build(BuildContext context) {
@@ -31,18 +35,19 @@ class MedHelperApp extends StatelessWidget {
       ],
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: _primary, primary: _primary),
-        scaffoldBackgroundColor: const Color(0xFFF5F7FA),
+        scaffoldBackgroundColor: _bg,
         useMaterial3: true,
       ),
-      home: HomePage(storage: storage ?? MedStorage()),
+      home: HomePage(storage: storage ?? MedStorage(), clock: clock ?? DateTime.now),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.storage});
+  const HomePage({super.key, required this.storage, required this.clock});
 
   final MedStorage storage;
+  final DateTime Function() clock;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -50,17 +55,29 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   List<Medication> _meds = [];
+  TakenLog _taken = {};
   bool _loading = true;
+  int _tab = 0;
+
+  DateTime get _today {
+    final n = widget.clock();
+    return DateTime(n.year, n.month, n.day);
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.storage.load().then((meds) {
-      if (!mounted) return;
-      setState(() {
-        _meds = meds;
-        _loading = false;
-      });
+    _load();
+  }
+
+  Future<void> _load() async {
+    final meds = await widget.storage.load();
+    final taken = await widget.storage.loadTaken();
+    if (!mounted) return;
+    setState(() {
+      _meds = meds;
+      _taken = taken;
+      _loading = false;
     });
   }
 
@@ -90,68 +107,213 @@ class _HomePageState extends State<HomePage> {
     await widget.storage.save(_meds);
   }
 
+  Future<void> _toggle(DoseItem d) async {
+    setState(() => _taken = toggleTaken(_taken, _today, d.med.id, d.slot, widget.clock()));
+    await widget.storage.saveTaken(_taken);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = today();
-    final todayMeds = _meds.where((m) => m.isDueOn(t)).toList();
-
+    final pages = [
+      TodayView(doses: dosesOn(_meds, _today, _taken), today: _today, onToggle: _toggle),
+      ManageView(meds: _meds, onAdd: _add, onDelete: _delete),
+      HistoryView(meds: _meds, taken: _taken, today: _today),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('💊 복용 도우미', style: TextStyle(fontWeight: FontWeight.bold)),
         centerTitle: true,
-        backgroundColor: const Color(0xFFF5F7FA),
+        backgroundColor: _bg,
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : GestureDetector(
               onTap: () => FocusScope.of(context).unfocus(),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                children: [
-                  _SectionTitle('📅 오늘 먹을 약 (${t.month}/${t.day} ${weekdayNames[t.weekday % 7]})'),
-                  _Card(
-                    child: todayMeds.isEmpty
-                        ? const _EmptyText('오늘 먹을 약이 없습니다.')
-                        : Column(
-                            children: [
-                              for (final m in todayMeds)
-                                _MedTile(
-                                  name: m.name,
-                                  details: '${m.timesLabel}'
-                                      '${m.dose.isNotEmpty ? ' (${m.dose})' : ''} · ${m.meal}',
-                                ),
-                            ],
-                          ),
-                  ),
-                  const _SectionTitle('➕ 새 약 등록'),
-                  _Card(child: MedForm(onSubmit: _add)),
-                  _SectionTitle('📋 전체 목록 (${_meds.length})'),
-                  _Card(
-                    child: _meds.isEmpty
-                        ? const _EmptyText('등록된 약이 없습니다.')
-                        : Column(
-                            children: [
-                              for (final m in _meds)
-                                _MedTile(
-                                  name: m.name,
-                                  details: '${m.dose.isNotEmpty ? '${m.dose} · ' : ''}'
-                                      '${m.cycle.label} · ${m.timesLabel}\n'
-                                      '${m.meal} · 시작 ${formatDate(m.startDate)}',
-                                  trailing: TextButton(
-                                    onPressed: () => _delete(m),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: _error,
-                                      backgroundColor: const Color(0xFFFFEDED),
-                                    ),
-                                    child: const Text('삭제'),
-                                  ),
-                                ),
-                            ],
-                          ),
-                  ),
-                ],
-              ),
+              child: IndexedStack(index: _tab, children: pages),
             ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.today), label: '오늘'),
+          NavigationDestination(icon: Icon(Icons.medication), label: '약 관리'),
+          NavigationDestination(icon: Icon(Icons.history), label: '기록'),
+        ],
+      ),
+    );
+  }
+}
+
+String _dayLabel(DateTime d) => '${d.month}/${d.day} (${weekdayNames[d.weekday % 7]})';
+
+/// 1. 오늘 먹을 것: 시간대별로 묶고 하나씩 먹었음 체크.
+class TodayView extends StatelessWidget {
+  const TodayView({super.key, required this.doses, required this.today, required this.onToggle});
+
+  final List<DoseItem> doses;
+  final DateTime today;
+  final void Function(DoseItem) onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = doses.where((d) => d.taken).length;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      children: [
+        _SectionTitle('📅 오늘 먹을 약 · ${_dayLabel(today)}'),
+        if (doses.isEmpty)
+          const _Card(child: _EmptyText('오늘 먹을 약이 없습니다.'))
+        else ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text('$done / ${doses.length} 먹음',
+                key: const Key('todayProgress'),
+                style: const TextStyle(fontWeight: FontWeight.bold, color: _primary)),
+          ),
+          for (final slot in slotOrder)
+            if (doses.any((d) => d.slot == slot)) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(slot, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              ),
+              _Card(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (final d in doses.where((d) => d.slot == slot))
+                      CheckboxListTile(
+                        key: Key('dose-${d.med.id}-${d.slot}'),
+                        value: d.taken,
+                        onChanged: (_) => onToggle(d),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: Text(d.med.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              decoration: d.taken ? TextDecoration.lineThrough : null,
+                              color: d.taken ? Colors.grey : null,
+                            )),
+                        subtitle: Text(
+                            [if (d.med.dose.isNotEmpty) d.med.dose, d.med.meal].join(' · ')),
+                        secondary: d.taken
+                            ? Text('${d.takenAt} 먹음',
+                                style: const TextStyle(color: Colors.green, fontSize: 12))
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+        ],
+      ],
+    );
+  }
+}
+
+/// 2. 약 관리: 등록 폼과 전체 목록.
+class ManageView extends StatelessWidget {
+  const ManageView({super.key, required this.meds, required this.onAdd, required this.onDelete});
+
+  final List<Medication> meds;
+  final Future<void> Function(Medication) onAdd;
+  final void Function(Medication) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      children: [
+        const _SectionTitle('➕ 새 약 등록'),
+        _Card(child: MedForm(onSubmit: onAdd)),
+        _SectionTitle('📋 전체 목록 (${meds.length})'),
+        _Card(
+          child: meds.isEmpty
+              ? const _EmptyText('등록된 약이 없습니다.')
+              : Column(
+                  children: [
+                    for (final m in meds)
+                      _MedTile(
+                        name: m.name,
+                        details: '${m.dose.isNotEmpty ? '${m.dose} · ' : ''}'
+                            '${m.cycle.label} · ${m.timesLabel}\n'
+                            '${m.meal} · 시작 ${formatDate(m.startDate)}',
+                        trailing: TextButton(
+                          onPressed: () => onDelete(m),
+                          style: TextButton.styleFrom(
+                            foregroundColor: _error,
+                            backgroundColor: const Color(0xFFFFEDED),
+                          ),
+                          child: const Text('삭제'),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 3. 기록: 최근 14일 동안 먹은 것과 빠뜨린 것.
+class HistoryView extends StatelessWidget {
+  const HistoryView({super.key, required this.meds, required this.taken, required this.today});
+
+  final List<Medication> meds;
+  final TakenLog taken;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = [for (var i = 0; i < 14; i++) DateTime(today.year, today.month, today.day - i)];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      children: [
+        const _SectionTitle('🗓️ 최근 14일 기록'),
+        for (final day in days) _dayCard(day),
+      ],
+    );
+  }
+
+  Widget _dayCard(DateTime day) {
+    final doses = dosesOn(meds, day, taken);
+    final isToday = day == today;
+    final done = doses.where((d) => d.taken).length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: _Card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(isToday ? '${_dayLabel(day)} 오늘' : _dayLabel(day),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                const Spacer(),
+                if (doses.isNotEmpty)
+                  Text('$done / ${doses.length}',
+                      style: TextStyle(
+                          color: done == doses.length ? Colors.green : (isToday ? _primary : _error),
+                          fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (doses.isEmpty)
+              const _EmptyText('먹을 약이 없던 날')
+            else
+              for (final d in doses)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    d.taken
+                        ? '✅ ${d.slot} ${d.med.name} (${d.takenAt})'
+                        : (isToday ? '⬜ ${d.slot} ${d.med.name} 아직' : '❌ ${d.slot} ${d.med.name} 빠뜨림'),
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: d.taken ? Colors.black87 : (isToday ? Colors.black54 : _error)),
+                  ),
+                ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -369,8 +531,9 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.child});
+  const _Card({required this.child, this.padding = const EdgeInsets.all(15)});
   final Widget child;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
@@ -378,8 +541,9 @@ class _Card extends StatelessWidget {
       color: Colors.white,
       elevation: 1.5,
       margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(padding: const EdgeInsets.all(15), child: child),
+      child: Padding(padding: padding, child: child),
     );
   }
 }

@@ -122,6 +122,59 @@ class Medication {
   String get timesLabel => times.isEmpty ? '없음' : times.join(', ');
 }
 
+/// 시간대를 고르지 않은 약은 이 묶음에 넣는다.
+const String noTimeSlot = '시간 미정';
+
+/// 화면에 보여 줄 시간대 순서.
+const List<String> slotOrder = [...timeSlots, noTimeSlot];
+
+/// 먹었음 기록: { '2026-12-08': { '<약 id>|<시간대>': '08:12' } }
+typedef TakenLog = Map<String, Map<String, String>>;
+
+String takenKey(int medId, String slot) => '$medId|$slot';
+
+/// 하루에 먹어야 할 한 번 (약 하나 × 시간대 하나).
+class DoseItem {
+  final Medication med;
+  final String slot;
+  final String? takenAt; // 먹었으면 'HH:mm', 아니면 null
+
+  const DoseItem(this.med, this.slot, this.takenAt);
+
+  bool get taken => takenAt != null;
+}
+
+/// 그 날 먹어야 할 것 목록을 시간대 순서로 만든다.
+List<DoseItem> dosesOn(List<Medication> meds, DateTime day, TakenLog log) {
+  final dayLog = log[formatDate(day)] ?? const {};
+  final items = <DoseItem>[];
+  for (final slot in slotOrder) {
+    for (final m in meds) {
+      if (!m.isDueOn(day)) continue;
+      final slots = m.times.isEmpty ? const [noTimeSlot] : m.times;
+      if (!slots.contains(slot)) continue;
+      items.add(DoseItem(m, slot, dayLog[takenKey(m.id, slot)]));
+    }
+  }
+  return items;
+}
+
+/// 먹었음 체크를 켜거나 끈 새 기록을 돌려준다.
+TakenLog toggleTaken(TakenLog log, DateTime day, int medId, String slot, DateTime now) {
+  final date = formatDate(day);
+  final next = {for (final e in log.entries) e.key: Map<String, String>.from(e.value)};
+  final dayLog = next.putIfAbsent(date, () => {});
+  final key = takenKey(medId, slot);
+  if (dayLog.containsKey(key)) {
+    dayLog.remove(key);
+    if (dayLog.isEmpty) next.remove(date);
+  } else {
+    dayLog[key] =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  }
+  return next;
+}
+
 /// 오늘 날짜 (시각 0시).
 DateTime today() {
   final now = DateTime.now();

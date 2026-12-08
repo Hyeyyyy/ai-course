@@ -65,6 +65,43 @@ void main() {
     });
   });
 
+  group('먹었음 체크와 기록 (3단계)', () {
+    final mon = DateTime(2026, 12, 7);
+    final vitD = Medication(
+        id: 1, name: '비타민 D', dose: '1알', cycle: const Cycle.daily(),
+        times: const ['아침'], meal: '식후', startDate: mon);
+    final iron = Medication(
+        id: 2, name: '철분제', dose: '', cycle: const Cycle.everyN(2),
+        times: const ['아침', '저녁'], meal: '식전', startDate: mon);
+    final noTime = Medication(
+        id: 3, name: '유산균', dose: '', cycle: const Cycle.daily(),
+        times: const [], meal: '상관없음', startDate: mon);
+
+    test('시간대 순서로 묶고, 시간대가 없으면 "시간 미정"에 넣는다', () {
+      final d = dosesOn([noTime, iron, vitD], mon, {});
+      expect(d.map((x) => '${x.slot}:${x.med.name}').toList(),
+          ['아침:철분제', '아침:비타민 D', '저녁:철분제', '시간 미정:유산균']);
+    });
+
+    test('먹는 날이 아닌 약은 빠진다 (2일마다 약은 다음 날 없음)', () {
+      final d = dosesOn([vitD, iron], DateTime(2026, 12, 8), {});
+      expect(d.map((x) => x.med.name).toList(), ['비타민 D']);
+    });
+
+    test('체크하면 시각이 남고, 다시 누르면 지워진다', () {
+      var log = toggleTaken({}, mon, 1, '아침', DateTime(2026, 12, 7, 8, 5));
+      expect(log, {'2026-12-07': {'1|아침': '08:05'}});
+      expect(dosesOn([vitD], mon, log).single.takenAt, '08:05');
+      log = toggleTaken(log, mon, 1, '아침', DateTime(2026, 12, 7, 9));
+      expect(log, isEmpty);
+    });
+
+    test('다음 날이 되면 체크가 비어 있다', () {
+      final log = toggleTaken({}, mon, 1, '아침', DateTime(2026, 12, 7, 8));
+      expect(dosesOn([vitD], DateTime(2026, 12, 8), log).single.taken, isFalse);
+    });
+  });
+
   group('화면', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -75,34 +112,67 @@ void main() {
       addTearDown(tester.view.reset);
     }
 
+    Future<void> openManage(WidgetTester tester) async {
+      await tester.tap(find.text('약 관리'));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('이름 없이 등록하면 막는다', (tester) async {
       tallScreen(tester);
       await tester.pumpWidget(const MedHelperApp());
       await tester.pumpAndSettle();
-      expect(find.text('등록된 약이 없습니다.'), findsOneWidget);
+      expect(find.text('오늘 먹을 약이 없습니다.'), findsOneWidget);
 
+      await openManage(tester);
+      expect(find.text('등록된 약이 없습니다.'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('registerButton')));
       await tester.tap(find.byKey(const Key('registerButton')));
       await tester.pumpAndSettle();
       expect(find.text('이름을 입력하세요.'), findsOneWidget);
     });
 
-    testWidgets('매일 약을 등록하면 오늘 목록과 전체 목록에 나오고 저장된다', (tester) async {
+    testWidgets('등록 → 오늘 탭에 나오고 → 체크하면 저장된다', (tester) async {
       tallScreen(tester);
       await tester.pumpWidget(const MedHelperApp());
       await tester.pumpAndSettle();
 
+      await openManage(tester);
       await tester.enterText(find.byKey(const Key('nameField')), '비타민 D');
       await tester.enterText(find.byKey(const Key('doseField')), '1알');
+      await tester.tap(find.widgetWithText(FilterChip, '아침'));
       await tester.ensureVisible(find.byKey(const Key('registerButton')));
       await tester.tap(find.byKey(const Key('registerButton')));
       await tester.pumpAndSettle();
-
-      expect(find.text('비타민 D'), findsNWidgets(2)); // 오늘 + 전체
-      expect(find.text('오늘 먹을 약이 없습니다.'), findsNothing);
+      expect(find.text('비타민 D'), findsOneWidget); // 전체 목록
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('meds'), contains('비타민 D'));
+
+      await tester.tap(find.text('오늘'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 / 1 먹음'), findsOneWidget);
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 1 먹음'), findsOneWidget);
+      expect(prefs.getString('taken'), contains('|아침'));
+    });
+
+    testWidgets('저장된 기록이 다시 켜도 남아 있고 기록 탭에 빠뜨림이 나온다', (tester) async {
+      tallScreen(tester);
+      SharedPreferences.setMockInitialValues({
+        'meds': '[{"id":1,"name":"비타민 D","dose":"1알","cycle":{"type":"daily"},'
+            '"times":["아침"],"meal":"식후","startDate":"2026-12-06"}]',
+        'taken': '{"2026-12-07":{"1|아침":"08:10"}}',
+      });
+      await tester.pumpWidget(MedHelperApp(clock: () => DateTime(2026, 12, 8, 10)));
+      await tester.pumpAndSettle();
+      expect(find.text('0 / 1 먹음'), findsOneWidget); // 오늘(12/8)은 아직
+
+      await tester.tap(find.text('기록'));
+      await tester.pumpAndSettle();
+      expect(find.text('⬜ 아침 비타민 D 아직'), findsOneWidget); // 12/8
+      expect(find.text('✅ 아침 비타민 D (08:10)'), findsOneWidget); // 12/7
+      expect(find.text('❌ 아침 비타민 D 빠뜨림'), findsOneWidget); // 12/6
     });
   });
 }
