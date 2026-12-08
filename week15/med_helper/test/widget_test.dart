@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -113,7 +114,7 @@ void main() {
     }
 
     Future<void> openManage(WidgetTester tester) async {
-      await tester.tap(find.text('약 관리'));
+      await tester.tap(find.byIcon(Icons.medication_outlined));
       await tester.pumpAndSettle();
     }
 
@@ -139,7 +140,7 @@ void main() {
       await openManage(tester);
       await tester.enterText(find.byKey(const Key('nameField')), '비타민 D');
       await tester.enterText(find.byKey(const Key('doseField')), '1알');
-      await tester.tap(find.widgetWithText(FilterChip, '아침'));
+      await tester.tap(find.text('아침'));
       await tester.ensureVisible(find.byKey(const Key('registerButton')));
       await tester.tap(find.byKey(const Key('registerButton')));
       await tester.pumpAndSettle();
@@ -148,10 +149,10 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('meds'), contains('비타민 D'));
 
-      await tester.tap(find.text('오늘'));
+      await tester.tap(find.byIcon(CupertinoIcons.checkmark_circle));
       await tester.pumpAndSettle();
       expect(find.text('0 / 1 먹음'), findsOneWidget);
-      await tester.tap(find.byType(Checkbox));
+      await tester.tap(find.text('비타민 D'));
       await tester.pumpAndSettle();
       expect(find.text('1 / 1 먹음'), findsOneWidget);
       expect(prefs.getString('taken'), contains('|아침'));
@@ -168,11 +169,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('0 / 1 먹음'), findsOneWidget); // 오늘(12/8)은 아직
 
-      await tester.tap(find.text('기록'));
+      await tester.tap(find.byIcon(CupertinoIcons.calendar));
       await tester.pumpAndSettle();
-      expect(find.text('⬜ 아침 비타민 D 아직'), findsOneWidget); // 12/8
-      expect(find.text('✅ 아침 비타민 D (08:10)'), findsOneWidget); // 12/7
-      expect(find.text('❌ 아침 비타민 D 빠뜨림'), findsOneWidget); // 12/6
+      expect(find.text('아침 · 비타민 D'), findsNWidgets(3)); // 12/8, 12/7, 12/6
+      expect(find.text('아직'), findsOneWidget); // 12/8
+      expect(find.text('08:10'), findsOneWidget); // 12/7
+      expect(find.text('빠뜨림'), findsOneWidget); // 12/6
     });
   });
 }
