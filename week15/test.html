@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>약·영양제 복용 도우미</title>
+<style>
+:root { --p: #4a90e2; --e: #e74c3c; --bg: #f5f7fa; --c: #fff; --t: #333; }
+body { font-family: sans-serif; background: var(--bg); color: var(--t); margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+.container { width: 100%; max-width: 500px; }
+h1 { text-align: center; font-size: 1.5rem; }
+h2 { font-size: 1.2rem; margin: 15px 0 10px; border-bottom: 2px solid var(--p); padding-bottom: 5px; }
+.card { background: var(--c); padding: 15px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 15px; }
+.form-group { margin-bottom: 12px; }
+label { display: block; font-weight: bold; margin-bottom: 4px; font-size: 0.85rem; }
+input, select { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; }
+.checkbox-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.checkbox-item { display: flex; align-items: center; font-size: 0.85rem; }
+.weekday-selector { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.weekday-item { text-align: center; font-size: 0.75rem; }
+button { width: 100%; padding: 10px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+.btn-submit { background: var(--p); color: #fff; }
+.btn-delete { background: #ffeded; color: var(--e); width: auto; padding: 4px 8px; font-size: 0.75rem; }
+.error-msg { color: var(--e); font-size: 0.8rem; margin-top: 8px; min-height: 1em; }
+.list-item { background: var(--c); padding: 12px; border-radius: 8px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+.item-info { flex-grow: 1; }
+.item-name { font-weight: bold; display: block; }
+.item-details { font-size: 0.8rem; color: #666; }
+.hidden { display: none; }
+.empty-msg { font-style: italic; color: #888; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<div class="container">
+<h1>💊 복용 도우미</h1>
+<section>
+<h2>📅 오늘 먹을 약</h2>
+<div id="todayList" class="card"><p class="empty-msg">오늘 먹을 약이 없습니다.</p></div>
+</section>
+<section>
+<h2>➕ 새 약 등록</h2>
+<div class="card">
+<div class="form-group"><label>이름 *</label><input type="text" id="name"></div>
+<div class="form-group"><label>1회 양</label><input type="text" id="dose"></div>
+<div class="form-group">
+<label>주기</label>
+<select id="cycleType">
+<option value="daily">매일</option>
+<option value="everyN">N일마다</option>
+<option value="weekdays">요일 지정</option>
+</select>
+</div>
+<div id="everyNGroup" class="form-group hidden"><label>몇 일마다?</label><input type="number" id="nDays" min="1" value="1"></div>
+<div id="weekdaysGroup" class="form-group hidden">
+<label>요일 선택</label>
+<div class="weekday-selector">
+<div class="weekday-item"><label><input type="checkbox" class="day-check" value="1">월</label></div>
+<div class="weekday-item"><label><input type="checkbox" class="day-check" value="2">화</label></div>
+<div class="weekday-item"><label><input type="checkbox" class="day-check" value="3">수</label></div>
+<div class="weekday-item"><label><input type="checkbox" class="day-check" value="4">목</label></div>
+<div class="weekday-item"><label><input type="checkbox" class="day-check" value="5">금</label></div>
+<div class="weekday-item"><label><input type="checkbox" class="day-check" value="6">토</label></div>
+<div class="weekday-item"><label><input type="checkbox" class="day-check" value="0">일</label></div>
+</div>
+</div>
+<div class="form-group">
+<label>시간대</label>
+<div class="checkbox-group">
+<label class="checkbox-item"><input type="checkbox" class="time-check" value="아침"> 아침</label>
+<label class="checkbox-item"><input type="checkbox" class="time-check" value="점심"> 점심</label>
+<label class="checkbox-item"><input type="checkbox" class="time-check" value="저녁"> 저녁</label>
+<label class="checkbox-item"><input type="checkbox" class="time-check" value="자기 전"> 자기 전</label>
+</div>
+</div>
+<div class="form-group">
+<label>식사 관계</label>
+<select id="meal">
+<option value="식전">식전</option>
+<option value="식후">식후</option>
+<option value="상관없음">상관없음</option>
+</select>
+</div>
+<div class="form-group"><label>시작일</label><input type="date" id="startDate"></div>
+<button class="btn-submit" id="regBtn">등록</button>
+<div id="err" class="error-msg"></div>
+</div>
+</section>
+<section>
+<h2>📋 전체 목록</h2>
+<div id="allList" class="card"></div>
+</section>
+</div>
+<script>
+let meds = JSON.parse(localStorage.getItem('meds') || '[]');
+const el = {
+name: document.getElementById('name'), dose: document.getElementById('dose'), cycleType: document.getElementById('cycleType'),
+everyNGroup: document.getElementById('everyNGroup'), nDays: document.getElementById('nDays'), weekdaysGroup: document.getElementById('weekdaysGroup'),
+dayChecks: document.querySelectorAll('.day-check'), timeChecks: document.querySelectorAll('.time-check'),
+meal: document.getElementById('meal'), startDate: document.getElementById('startDate'), regBtn: document.getElementById('regBtn'),
+err: document.getElementById('err'), todayList: document.getElementById('todayList'), allList: document.getElementById('allList')
+};
+el.startDate.value = new Date().toISOString().split('T')[0];
+el.cycleType.onchange = () => {
+el.everyNGroup.classList.toggle('hidden', el.cycleType.value !== 'everyN');
+el.weekdaysGroup.classList.toggle('hidden', el.cycleType.value !== 'weekdays');
+};
+function save() { localStorage.setItem('meds', JSON.stringify(meds)); render(); }
+function render() { renderAll(); renderToday(); }
+function renderAll() {
+el.allList.innerHTML = meds.length ? '' : '<p class="empty-msg">등록된 약이 없습니다.</p>';
+meds.forEach(m => {
+const div = document.createElement('div');
+div.className = 'list-item';
+let cd = m.cycle.type === 'daily' ? '매일' : (m.cycle.type === 'everyN' ? m.cycle.n+'일마다' : m.cycle.days.map(d => ({0:'일',1:'월',2:'화',3:'수',4:'목',5:'금',6:'토'}[d])).sort().join(','));
+const td = m.times.length ? m.times.join(', ') : '없음';
+div.innerHTML = `<div class="item-info"><span class="item-name">${m.name}</span><div class="item-details">${m.dose?' '+m.dose+' ':''}${cd} · ${td}<br>${m.meal} · ${m.startDate}</div></div>`;
+const btn = document.createElement('button');
+btn.className = 'btn-delete'; btn.innerText = '삭제';
+btn.onclick = () => { meds = meds.filter(x => x.id !== m.id); save(); };
+div.appendChild(btn);
+el.allList.appendChild(div);
+});
+}
+function renderToday() {
+const now = new Date(); now.setHours(0,0,0,0);
+const tMeds = meds.filter(m => {
+const s = new Date(m.startDate); s.setHours(0,0,0,0);
+const diff = Math.floor((now - s) / 86400000);
+if (diff < 0) return false;
+if (m.cycle.type === 'daily') return true;
+if (m.cycle.type === 'everyN') return diff % m.cycle.n === 0;
+if (m.cycle.type === 'weekdays') return m.cycle.days.includes(now.getDay());
+return false;
+});
+el.todayList.innerHTML = '';
+if (!tMeds.length) {
+el.todayList.innerHTML = '<p class="empty-msg">오늘 먹을 약이 없습니다.</p>';
+} else {
+tMeds.forEach(m => {
+const div = document.createElement('div');
+div.className = 'list-item';
+const td = m.times.length ? m.times.join(', ') : '없음';
+div.innerHTML = `<div class="item-info"><span class="item-name">${m.name}</span><div class="item-details">${td} (${m.dose || ''})</div></div>`;
+el.todayList.appendChild(div);
+});
+}
+}
+el.regBtn.onclick = () => {
+el.err.textContent = '';
+const n = el.name.value.trim(), d = el.dose.value.trim(), ct = el.cycleType.value, ml = el.meal.value, sd = el.startDate.value;
+if (!n) { el.err.textContent = '이름을 입력하세요.'; return; }
+let cyc = { type: ct };
+if (ct === 'everyN') {
+const num = parseInt(el.nDays.value);
+if (isNaN(num) || num < 1) { el.err.textContent = 'N은 1 이상이어야 합니다.'; return; }
+cyc.n = num;
+} else if (ct === 'weekdays') {
+const ds = Array.from(el.dayChecks).filter(c => c.checked).map(c => parseInt(c.value));
+if (!ds.length) { el.err.textContent = '요일을 선택하세요.'; return; }
+cyc.days = ds;
+}
+const ts = Array.from(el.timeChecks).filter(c => c.checked).map(c => c.value);
+meds.push({ id: Date.now(), name: n, dose: d, cycle: cyc, times: ts, meal: ml, startDate: sd });
+save();
+el.name.value = ''; el.dose.value = ''; el.cycleType.value = 'daily'; el.nDays.value = '1';
+el.dayChecks.forEach(c => c.checked = false); el.timeChecks.forEach(c => c.checked = false);
+el.cycleType.onchange();
+};
+render();
+</script>
+</body>
+</html>
