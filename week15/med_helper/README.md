@@ -2,6 +2,32 @@
 
 `week15/test.html`(약·영양제 복용 도우미 웹 페이지)을 Flutter 앱으로 옮긴 것입니다.
 
+## 휴대폰에서 사용
+
+- 웹(iPhone·Android): https://med-helper-week15.sweet-slug-3831.chatgpt.site
+  - 사이트 소유자의 ChatGPT 계정으로 로그인합니다.
+  - 휴대폰 브라우저의 홈 화면 추가 기능으로 앱처럼 열 수 있습니다.
+- Android 테스트 APK: https://github.com/Hyeyyyy/ai-course/releases/download/week15-v1.0.0-test-20261208/med-helper-week15.apk
+  - 기존 테스트 키로 서명한 직접 설치용 APK입니다. 스토어 등록용 서명은 아닙니다.
+- 기록은 사용하는 기기·앱·브라우저 안에 저장되며 서로 동기화되지 않습니다.
+- 배포와 검증 범위: [`../deployment/verification.md`](../deployment/verification.md)
+
+웹에서 사진을 읽을 때는 같은 사이트의 `/api/gemma`를 사용합니다. 원래 실습 서버는
+브라우저의 CORS 사전 요청을 허용하지 않아 `../hosting/worker.mjs`가 고정 주소로 중계합니다.
+Android 앱은 실습 서버를 직접 호출합니다.
+
+웹을 다시 빌드하려면:
+
+```powershell
+flutter build web --release --base-href / --dart-define=GEMMA_URL=/api/gemma
+```
+
+Sites에 배포할 파일은 저장소 루트에서 다음 명령으로 준비합니다. 이후 Sites의 소스 저장·배포 도구를 사용합니다.
+
+```powershell
+node week15/hosting/build-site.mjs "<Sites checkout의 절대 경로>"
+```
+
 ## 기능
 
 - **오늘** 탭: 오늘 먹을 것을 시간대별로 묶어 보여 주고, 하나씩 "먹었음" 체크 (체크한 시각 표시)
