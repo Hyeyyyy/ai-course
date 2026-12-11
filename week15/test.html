@@ -12,12 +12,31 @@
   --label: #000; --label2: #8E8E93; --sep: #E5E5EA; --gray3: #C7C7CC;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--label);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
   font-size: 17px; -webkit-font-smoothing: antialiased;
 }
-.page { max-width: 520px; margin: 0 auto; padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
+.page { padding: 0 16px 32px; }
+
+/* iPhone 17 Pro 화면 비율 (402 × 874 pt). 폰에서는 화면 전체, PC에서는 이 크기의 틀 안에 보여 준다. */
+.device { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; height: 100dvh; background: var(--bg); overflow: hidden; }
+.screen { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-top: env(safe-area-inset-top); }
+.screen::-webkit-scrollbar { display: none; }
+@media (min-width: 520px) {
+  body { display: flex; align-items: center; justify-content: center; background: #D1D1D6; min-height: 100dvh; }
+  .device {
+    box-sizing: content-box; width: auto; height: min(874px, calc(100dvh - 72px)); aspect-ratio: 402 / 874;
+    border-radius: 55px; border: 12px solid #1C1C1E; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+  }
+  .device::before { /* Dynamic Island */
+    content: ""; position: absolute; top: 11px; left: 50%; transform: translateX(-50%);
+    width: 31%; height: 37px; border-radius: 20px; background: #000; z-index: 10;
+  }
+  .screen { padding-top: 0; }
+  h1 { padding-top: 64px; }
+}
 h1 { font-size: 34px; font-weight: 700; letter-spacing: 0.4px; margin: 0; padding: 52px 4px 4px; }
 .subtitle { color: var(--label2); font-size: 15px; padding: 0 4px 12px; }
 
@@ -68,16 +87,18 @@ h1 { font-size: 34px; font-weight: 700; letter-spacing: 0.4px; margin: 0; paddin
 .summary { padding: 16px; font-weight: 600; }
 
 /* 아래 탭 막대 */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; background: rgba(249,249,249,.94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border-top: 0.5px solid rgba(0,0,0,.2); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
+.tabbar { position: relative; display: flex; justify-content: space-around; background: rgba(249,249,249,.94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border-top: 0.5px solid rgba(0,0,0,.2); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
 .tab { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 2px; font: inherit; font-size: 10px; font-weight: 500; color: var(--label2); cursor: pointer; padding: 0 24px; }
 .tab svg { width: 26px; height: 26px; }
 .tab.on { color: var(--blue); }
 
-.toast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); background: rgba(30,30,30,.9); color: #fff; padding: 10px 18px; border-radius: 12px; font-size: 15px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+.toast { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); background: rgba(30,30,30,.9); color: #fff; padding: 10px 18px; border-radius: 12px; font-size: 15px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
 .toast.show { opacity: 1; }
 </style>
 </head>
 <body>
+<div class="device">
+<div class="screen" id="screen">
 
 <!-- 오늘 -->
 <main id="pageToday" class="page">
@@ -150,6 +171,7 @@ h1 { font-size: 34px; font-weight: 700; letter-spacing: 0.4px; margin: 0; paddin
   </div>
 </main>
 
+</div>
 <nav class="tabbar">
   <button class="tab on" data-page="pageToday">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.5l3 3 6-6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>오늘
@@ -159,6 +181,7 @@ h1 { font-size: 34px; font-weight: 700; letter-spacing: 0.4px; margin: 0; paddin
   </button>
 </nav>
 <div class="toast" id="toast"></div>
+</div>
 
 <script>
 let meds = JSON.parse(localStorage.getItem('meds') || '[]');
@@ -198,7 +221,7 @@ function onCycleChange() {
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('hidden', p.id !== t.dataset.page));
-  window.scrollTo(0, 0);
+  $('screen').scrollTop = 0;
 });
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
